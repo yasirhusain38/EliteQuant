@@ -1,0 +1,58 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+.venv/
+venv/
+env/
+*.egg-info/
+.eggs/
+dist/
+build/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+.tox/
+
+# Node
+node_modules/
+.next/
+out/
+*.tsbuildinfo
+apps/web/.env*.local
+
+# Env & secrets
+.env
+.env.local
+*.pem
+secrets/
+
+# IDE
+.idea/
+.vscode/
+*.swp
+.DS_Store
+Thumbs.db
+
+# Data & models (local)
+data/raw/
+data/processed/
+artifacts/
+mlruns/
+mlflow.db
+*.parquet
+checkpoints/
+
+# Docker volumes
+.docker-data/
+
+# Logs
+logs/
+*.log
+
+# OS
+desktop.ini

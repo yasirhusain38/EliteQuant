@@ -1,0 +1,25 @@
+/** @type {import('next').NextConfig} */
+const nextConfig = {
+  reactStrictMode: true,
+  // Avoid stale chunk errors after rebuilds in dev
+  webpack: (config, { dev }) => {
+    if (dev) {
+      config.watchOptions = {
+        ...(config.watchOptions || {}),
+        aggregateTimeout: 300,
+      };
+    }
+    return config;
+  },
+  async rewrites() {
+    const api = process.env.NEXT_PUBLIC_API_URL || "http://127.0.0.1:8000";
+    return [
+      {
+        source: "/backend/:path*",
+        destination: `${api}/:path*`,
+      },
+    ];
+  },
+};
+
+module.exports = nextConfig;

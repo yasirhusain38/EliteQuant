@@ -1,0 +1,99 @@
+// EliteQuant AI v1.3 — Confluence + Stochastic + Ichimoku + ADX
+// Alert JSON has NO secret — backend verifies HMAC on relayed body.
+// @version=5
+strategy("EliteQuant Confluence v1.3", overlay=true, pyramiding=0,
+     default_qty_type=strategy.percent_of_equity, default_qty_value=2,
+     commission_type=strategy.commission.percent, commission_value=0.05)
+
+// ===== Inputs (sync with configs/defaults.yaml) =====
+emaFast = input.int(20, "EMA Fast")
+emaMid  = input.int(50, "EMA Mid")
+emaSlow = input.int(200, "EMA Slow")
+rsiLen  = input.int(14, "RSI")
+atrLen  = input.int(14, "ATR")
+macdF = input.int(12, "MACD Fast")
+macdS = input.int(26, "MACD Slow")
+macdSig = input.int(9, "MACD Signal")
+bbLen = input.int(20, "BB Len")
+bbMult = input.float(2.0, "BB Mult")
+adxLen = input.int(14, "ADX")
+adxMin = input.float(20.0, "ADX Min")
+stLen = input.int(10, "SuperTrend Len")
+stMult = input.float(3.0, "SuperTrend Mult")
+stochK = input.int(14, "Stoch K")
+stochD = input.int(3, "Stoch D")
+stochSmooth = input.int(3, "Stoch Smooth")
+minVotes = input.int(3, "Min indicator votes")
+
+// ===== Core series =====
+e20 = ta.ema(close, emaFast)
+e50 = ta.ema(close, emaMid)
+e200 = ta.ema(close, emaSlow)
+rsiV = ta.rsi(close, rsiLen)
+atrV = ta.atr(atrLen)
+[macdLine, signalLine, histLine] = ta.macd(close, macdF, macdS, macdSig)
+[bbMid, bbUp, bbLo] = ta.bb(close, bbLen, bbMult)
+[diPlus, diMinus, adxV] = ta.dmi(adxLen, adxLen)
+[stLine, stDir] = ta.supertrend(stMult, stLen)
+vw = ta.vwap
+k = ta.stoch(close, high, low, stochK)
+kSmooth = ta.sma(k, stochSmooth)
+dLine = ta.sma(kSmooth, stochD)
+pctB = (close - bbLo) / math.max(bbUp - bbLo, 1e-10)
+
+// Ichimoku
+tenkan = ta.sma(high, 9)  // simplified; use ta.highest/lowest mid in production parity
+tenkan := (ta.highest(high, 9) + ta.lowest(low, 9)) / 2
+kijun = (ta.highest(high, 26) + ta.lowest(low, 26)) / 2
+senkouA = (tenkan + kijun) / 2
+senkouB = (ta.highest(high, 52) + ta.lowest(low, 52)) / 2
+// displaced cloud for plot
+pSenkouA = senkouA[26]
+pSenkouB = senkouB[26]
+cloudTop = math.max(pSenkouA, pSenkouB)
+cloudBot = math.min(pSenkouA, pSenkouB)
+
+// ===== Indicator votes (BUY) =====
+vEma = e20 > e50 and e50 > e200 ? 1 : 0
+vRsi = rsiV >= 40 and rsiV <= 65 ? 1 : 0
+vMacd = macdLine > signalLine ? 1 : 0
+vSt = stDir < 0 ? 1 : 0  // TV SuperTrend: validate parity vs Python (+1 bull)
+vAdx = adxV >= adxMin ? 1 : 0
+vStoch = kSmooth > dLine ? 1 : 0
+vIchi = close > cloudTop and tenkan >= kijun ? 1 : 0
+vVwap = close >= vw ? 1 : 0
+buyVotes = vEma + vRsi + vMacd + vSt + vAdx + vStoch + vIchi + vVwap
+
+// Exit votes
+xEma = e20 < e50 and e50 < e200 ? 1 : 0
+xMacd = macdLine < signalLine ? 1 : 0
+xSt = stDir > 0 ? 1 : 0
+xStoch = kSmooth < dLine ? 1 : 0
+xIchi = close < cloudBot and tenkan <= kijun ? 1 : 0
+sellVotes = xEma + xMacd + xSt + xStoch + xIchi + (adxV >= adxMin ? 1 : 0)
+
+// Stochastic MR/BO
+mrBuy = kSmooth < 20 and kSmooth > dLine and pctB < 0.25
+boBuy = kSmooth > dLine and kSmooth >= 40 and kSmooth <= 70 and pctB >= 0.5
+
+longCond = buyVotes >= minVotes and (vIchi == 1 or vEma == 1) and (mrBuy or boBuy or vMacd == 1)
+exitCond = sellVotes >= minVotes
+
+if longCond
+    strategy.entry("EQ_Long", strategy.long)
+    strategy.exit("EQ_XR", "EQ_Long", stop=close - 1.5 * atrV, limit=close + 2.5 * atrV)
+if exitCond
+    strategy.close("EQ_Long")
+
+plot(e20, "EMA20", color=color.new(color.teal, 0))
+plot(e50, "EMA50", color=color.new(color.orange, 0))
+plot(e200, "EMA200", color=color.new(color.gray, 0))
+p1 = plot(pSenkouA, "SenkouA", display=display.none)
+p2 = plot(pSenkouB, "SenkouB", display=display.none)
+fill(p1, p2, color=pSenkouA >= pSenkouB ? color.new(color.green, 85) : color.new(color.red, 85))
+
+// Webhook JSON — NO secret field
+alertcondition(longCond, "EQ Buy v1.3",
+     '{"alert_id":"{{timenow}}_{{ticker}}","symbol":"{{ticker}}","side":"BUY","price":{{close}},"strategy":"EliteQuant_v13","timeframe":"{{interval}}","votes":0}')
+alertcondition(exitCond, "EQ Exit v1.3",
+     '{"alert_id":"{{timenow}}_{{ticker}}_x","symbol":"{{ticker}}","side":"SELL","price":{{close}},"strategy":"EliteQuant_v13","timeframe":"{{interval}}"}')

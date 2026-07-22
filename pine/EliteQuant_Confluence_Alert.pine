@@ -1,0 +1,64 @@
+// EliteQuant AI — Multi-timeframe confluence alert scaffold (Pine v5)
+// Inputs mirror packages/indicators + configs/defaults.yaml
+// Webhook: send JSON WITHOUT secret; server verifies HMAC headers via relay or custom bridge.
+// @version=5
+strategy("EliteQuant Confluence Scaffold", overlay=true, pyramiding=0,
+     default_qty_type=strategy.percent_of_equity, default_qty_value=5)
+
+// === Defaults (keep in sync with configs/defaults.yaml) ===
+emaFast = input.int(20, "EMA Fast")
+emaMid  = input.int(50, "EMA Mid")
+emaSlow = input.int(200, "EMA Slow")
+rsiLen  = input.int(14, "RSI Length")
+atrLen  = input.int(14, "ATR Length")
+macdF   = input.int(12, "MACD Fast")
+macdS   = input.int(26, "MACD Slow")
+macdSig = input.int(9, "MACD Signal")
+bbLen   = input.int(20, "BB Length")
+bbMult  = input.float(2.0, "BB Mult")
+adxLen  = input.int(14, "ADX Length")
+adxMin  = input.float(20.0, "ADX Min")
+stLen   = input.int(10, "SuperTrend Length")
+stMult  = input.float(3.0, "SuperTrend Mult")
+
+e20 = ta.ema(close, emaFast)
+e50 = ta.ema(close, emaMid)
+e200 = ta.ema(close, emaSlow)
+r = ta.rsi(close, rsiLen)
+atrV = ta.atr(atrLen)
+[macdLine, signalLine, hist] = ta.macd(close, macdF, macdS, macdSig)
+[bbMid, bbUp, bbLo] = ta.bb(close, bbLen, bbMult)
+[diPlus, diMinus, adxVal] = ta.dmi(adxLen, adxLen)
+[stLine, stDir] = ta.supertrend(stMult, stLen)
+
+// Setup A
+setupABuy = e20 > e50 and e50 > e200 and close > e20 and r >= 40 and r <= 65
+setupASell = e20 < e50 and e50 < e200 and close < e20 and r >= 35 and r <= 60
+
+// Setup B (VWAP + SuperTrend)
+vw = ta.vwap
+setupBBuy = stDir < 0 and close >= vw  // TV supertrend dir: <0 often means uptrend depending version — validate parity fixtures
+setupBSell = stDir > 0 and close <= vw
+
+// Setup C
+setupCBuy = adxVal >= adxMin and macdLine > signalLine and close >= bbMid
+setupCSell = adxVal >= adxMin and macdLine < signalLine and close < bbMid
+
+buyVotes = (setupABuy ? 1 : 0) + (setupBBuy ? 1 : 0) + (setupCBuy ? 1 : 0)
+sellVotes = (setupASell ? 1 : 0) + (setupBSell ? 1 : 0) + (setupCSell ? 1 : 0)
+
+longCond = buyVotes >= 2
+exitCond = sellVotes >= 2
+
+if longCond
+    strategy.entry("EQ_Long", strategy.long)
+if exitCond
+    strategy.close("EQ_Long")
+
+// Alert JSON (no secret field)
+alertcondition(longCond, title="EQ Buy", message='{"alert_id":"{{timenow}}_{{ticker}}","symbol":"{{ticker}}","side":"BUY","price":{{close}},"strategy":"EliteQuant_Confluence","timeframe":"{{interval}}"}')
+alertcondition(exitCond, title="EQ Sell/Exit", message='{"alert_id":"{{timenow}}_{{ticker}}_x","symbol":"{{ticker}}","side":"SELL","price":{{close}},"strategy":"EliteQuant_Confluence","timeframe":"{{interval}}"}')
+
+plot(e20, "EMA20", color=color.teal)
+plot(e50, "EMA50", color=color.orange)
+plot(e200, "EMA200", color=color.gray)
